@@ -35,7 +35,7 @@ Tag names are built by one helper module, `next/src/lib/cache-tags.ts`, used bot
 | `menu:{id}` | Navigation block data (block menu ID) | a `menu` change for that ID |
 | `settings` | the public node read (it also returns Site settings: SEO defaults, site title), site title / tagline / logo / date blocks, the locale list, the 404 breadcrumbs, sitemaps, blocks that declare no tags | a `settings` change, or `all` |
 | `templates` | the FSE template read | a `templates` change, or `all` |
-| `redirects` | every redirect lookup, so every cached 404 and cached redirect | `all` only |
+| `redirects` | every redirect lookup, so every cached 404 and cached redirect | a `redirects` change, or `all` |
 | `redirect:{uri}` | the redirect lookup for that URI, including a "no redirect" result. Past Next's 256-character limit, the tag is cut and ends with a digest of the whole tag (`cacheTags.redirect`), so the lookup and the route still agree | a `redirect` change for that URI |
 | `uris` | public node reads that found **no** node (cached 404s); on a multilingual site, every public node read, since it links to its translations (hreflang, language switcher); Page-dependent blocks that found no post at the Base URI | a `post` change whose URI changed (publish, unpublish, trash, delete, slug change), a `term` change whose URI changed (creation, delete, slug or parent change), or `all` |
 | `nodes` | every cached read | `all` only: **Purge all**, or a change to an [option that moves URIs](#options-that-move-uris) |
@@ -105,6 +105,7 @@ How each change is mapped:
 | `post` | `node:{id}`, `type:{type}`, `content`; plus `uris` when `before.uri !== after.uri` (a missing side counts as no URI), and then `revalidatePath(before.uri)` and `revalidatePath(after.uri)` for each side that has one, decoded. The post's `terms` on each side (2.1) are ignored: the term archives and listings that show the post carry `type:{type}`, and clearing their `term:` tags would also refresh every other post in those terms |
 | `term` (2.1) | `term:{id}`, `taxonomy:{taxonomy}`; plus `uris` when `before.uri !== after.uri` (a creation, a delete, a slug or parent change), and then `revalidatePath(before.uri)` and `revalidatePath(after.uri)` for each side that has one, decoded |
 | `redirect` | `redirect:{uri}`, expired, the URI normalised by `normalizeUri` as in the lookup: path only, decoded, lowercased, with leading and trailing slashes; and `revalidatePath(uri)`, decoded |
+| `redirects` (2.2) | `redirects`, expired: every cached 404 and cached redirect. Sent when a [regex rule](#regex-redirections) changes, with no other field |
 | `path` | `revalidatePath(uri)`, decoded: the path as the visitor sees it, not a rewritten route |
 | `menu` | `menu:{id}` (`locations` is ignored: nothing reads classic menus by location) |
 | `templates` | `templates` |
@@ -141,11 +142,11 @@ So every change that can turn a cached page into a redirect expires that page ra
 - a `redirect` change: `redirect:{uri}`, which a cached 404 at that URI carries, and the page at the path (`revalidatePath`), which may be a page rather than a 404, e.g. a post's old URI once Redirection's slug monitor redirects it;
 - a `post` change whose URI changed: the page at its old URI (`revalidatePath(before.uri)`), which an existing redirect from that URI now applies to. Its descendants' old URIs too: the plugin sends a change for each of them;
 - a `term` change whose URI changed: the page at the term archive's old URI, the same way;
-- `all`: `redirects`, which every cached 404 and cached redirect carries (only a URI with no node looks a redirect up), so a URI that is now a redirect source, or a redirect to another target, renders it. This is what makes Purge all a workaround for [regex redirections](#regex-redirections).
+- a `redirects` change and `all`: `redirects`, which every cached 404 and cached redirect carries (only a URI with no node looks a redirect up), so a URI that is now a redirect source, or a redirect to another target, renders it. This is what covers [regex redirections](#regex-redirections).
 
 Only tags that no change marks stale are expired: a later `revalidateTag(tag, 'max')` on an expired tag replaces its expiry, and the page would be re-rendered in the background after all ([vercel/next.js#99862](https://github.com/vercel/next.js/issues/99862)). That's why the post's `node:{id}`, the term's `term:{id}` and `uris` stay stale-while-revalidate, and the old URI is expired by path instead (the new one too, see [below](#a-cached-404-is-never-re-rendered-into-a-page-in-the-background)).
 
-The next request for each of these pages waits for WordPress (`x-nextjs-cache: MISS`). They are rare changes, and only those pages pay for it: one page per redirect, two per moved post or moved term (its old and new URI), and every cached 404 and cached redirect on Purge all.
+The next request for each of these pages waits for WordPress (`x-nextjs-cache: MISS`). They are rare changes, and only those pages pay for it: one page per redirect, two per moved post or moved term (its old and new URI), and every cached 404 and cached redirect on a regex rule change or Purge all.
 
 ### A cached 404 is never re-rendered into a page in the background
 
@@ -212,7 +213,7 @@ A post going from published to private keeps its URI: the plugin sends the same 
 
 ### Regex redirections
 
-See [Regex redirections](#regex-redirections): use **Purge all** after changing a regex rule.
+See [Regex redirections](#regex-redirections): use **Purge all** after changing a regex rule with nextjs-revalidate older than 2.2, or after editing a regex rule into a literal one.
 
 ### Entries expire after 30 days in memory
 
@@ -222,13 +223,14 @@ See [Regex redirections](#regex-redirections): use **Purge all** after changing 
 
 ## Regex redirections
 
-A Redirection rule whose source is a regular expression (e.g. `^/old-blog/(.*)` → `/blog/$1`) doesn't reach the site on its own. The redirect lookup caches its answer per URI, "no redirect" included, and the plugin sends no change for a regex rule since it names no single path (nextjs-revalidate 2.0 and 2.1, `Integrations/Redirection.php`). Every URI the rule covers that was already looked up keeps answering 404, and editing or deleting the rule leaves the URIs it redirected redirecting.
+A Redirection rule whose source is a regular expression (e.g. `^/old-blog/(.*)` → `/blog/$1`) names no single path, so no `redirect:{uri}` tag can cover it. The redirect lookup caches its answer per URI, "no redirect" included: until those answers are cleared, every URI the rule covers that was already looked up keeps answering 404, and editing or deleting the rule leaves the URIs it redirected redirecting.
 
-No tag can cover it from the Next side: the route never hears of the rule.
+From nextjs-revalidate 2.2, adding, editing, enabling, disabling or deleting a regex rule sends a `redirects` change ([nextjs-revalidate#207](https://github.com/superhuit-agency/nextjs-revalidate/issues/207)). The route expires the `redirects` tag, so each cached 404 and cached redirect renders its new answer on its next request (see [Redirects are never re-rendered in the background](#redirects-are-never-re-rendered-in-the-background)). Pages that show content stay cached. A rule that is changed while disabled sends nothing.
 
-**Workaround:** after adding, editing, enabling, disabling or deleting a regex rule, use **Purge all**. It expires the cached 404s and cached redirects (see [Redirects are never re-rendered in the background](#redirects-are-never-re-rendered-in-the-background)), so each URI the rule covers, or used to cover, renders its new answer on its next request.
+**Use Purge all instead** in two cases. It expires the same cached 404s and cached redirects:
 
-Closing the gap needs the plugin to send a change for a regex rule ([nextjs-revalidate#207](https://github.com/superhuit-agency/nextjs-revalidate/issues/207)), e.g. a `redirect` change with no `uri`, which the route would map to the `redirects` tag.
+- with nextjs-revalidate 2.0 or 2.1, which send nothing for a regex rule, after any change to one. The starter ships 2.1.1 (`wordpress/composer.json`);
+- with any version, after editing a regex rule into a literal one. On Redirection 5.9.0 and later the plugin only sees the rule as it is now, so it reports the new path and not the URIs the old expression covered.
 
 ---
 
