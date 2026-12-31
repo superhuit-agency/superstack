@@ -359,6 +359,38 @@ describe('POST /api/revalidate', () => {
 		);
 	});
 
+	describe('a redirects change', () => {
+		it('expires the cached 404s and redirects, and nothing else', async () => {
+			const response = await send([{ subject: 'redirects' }]);
+
+			expect(response.status).toBe(200);
+			expect(tagsMarkedStale()).toEqual([]);
+			expect(tagsExpired()).toEqual(['redirects']);
+			expect(revalidatePath).not.toHaveBeenCalled();
+		});
+
+		it('is cleared beside the other changes of a request', async () => {
+			await send([
+				{ subject: 'redirects' },
+				{ subject: 'redirect', uri: '/old-path/' },
+				{ subject: 'menu', id: 7, locations: [] },
+				{ subject: 'all' },
+			]);
+
+			expect(tagsMarkedStale()).toEqual([
+				'menu:7',
+				'nodes',
+				'settings',
+				'templates',
+				'uris',
+			]);
+			expect(tagsExpired()).toEqual(['redirect:/old-path/', 'redirects']);
+			expect(revalidatePath).toHaveBeenCalledExactlyOnceWith(
+				'/old-path/'
+			);
+		});
+	});
+
 	it.each([
 		['assigned to locations', ['primary', 'footer']],
 		['assigned to none', []],
@@ -515,6 +547,7 @@ describe('POST /api/revalidate', () => {
 				after: { uri: '/hello-world/' },
 			},
 			{ subject: 'redirect', uri: '/hello/' },
+			{ subject: 'redirects' },
 			{
 				subject: 'term',
 				id: 5,

@@ -92,6 +92,11 @@ function invalidationOf(change: Record<string, unknown>): {
 					}
 				: {};
 
+		// A regex rule changed (nextjs-revalidate 2.2+): it names no path, so
+		// every cached 404 and cached redirect, and no page that shows content
+		case 'redirects':
+			return { expiredTags: [cacheTags.redirects()] };
+
 		// this should be the actual path not a rewritten path
 		// e.g. for "/blog/[slug]" this should be "/blog/post-1"
 		case 'path':
