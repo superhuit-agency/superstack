@@ -67,6 +67,8 @@ If a migration fails, the provision step **exits non-zero and the workflow goes 
 >    deny all;
 > }
 > ```
+>
+> **Upgrading an existing server:** dumps used to go to `$WORDPRESS_PATH/db-backups`. They are neither moved nor pruned: delete that directory by hand once you no longer need them.
 
 ## 🔐 Github Actions variables & secrets
 

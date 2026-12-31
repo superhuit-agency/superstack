@@ -357,7 +357,7 @@ elif [ "$PENDING" -gt 0 ]; then
 		echo "ERROR: database migrations failed (exit $MIGRATE_STATUS)." 1>&2
 		echo "       The new theme is already live over un-migrated content." 1>&2
 		echo "       No automatic restore was attempted. To roll the database back:" 1>&2
-		echo "         wp db import \"$BACKUP_FILE\"" 1>&2
+		echo "         wp db import - < \"$BACKUP_FILE\"" 1>&2
 		exit 1
 	fi
 else
